@@ -1,35 +1,68 @@
 # AC EVO Live GPS
 
-Stream **Assetto Corsa EVO** telemetry from PC to an Android mock-location GPS app and a live browser map (including OBS overlay and GPX/KML export).
+A free, open-source tool that connects **Assetto Corsa EVO** on your PC to **real GPS apps** (like Google Maps or Waze) on your Android phone, and gives you a **live browser map** with trip tracking and an OBS overlay.
 
-- **Landing Page:** https://eternalcombustion.github.io/ac-evo-live-gps/
-- **Releases (.exe & .apk):** https://github.com/eternalcombustion/ac-evo-live-gps/releases/latest
-- **License:** MIT
+- **Download:** https://github.com/eternalcombustion/ac-evo-live-gps/releases/latest
+- **Website:** https://eternalcombustion.github.io/ac-evo-live-gps/
 
-## Quick Start
+---
 
-1. Download `ACEvoLiveGPS.exe` and the release `.apk` from **Releases**.
-2. Put `ACEvoLiveGPS.exe` in its own folder and run it (use `--demo` to test without AC EVO). Note the printed LAN IP and port (`47700`).
-3. Install the APK on Android, grant **Location** and **Notifications**, and set **Developer options -> Select mock location app** to **AC EVO Live GPS**.
-4. Enter `LAN_IP:47700` in the app and load into an active driving session in AC EVO.
+## What It Actually Does
+
+It reads your car's position, speed, and heading straight from AC EVO's memory (read-only) and broadcasts it over your home Wi-Fi so your phone and browser can track your drive in real time—complete with fog-of-war exploration, trip stats, and replay exports.
 
 ## Features
 
-- Read-only Win32 shared memory reader (`Local\acevo_pmf_graphics` and `Local\acevo_pmf_physics`) driven by `acevo_offsets.json`.
-- Single-file `ACEvoLiveGPS.exe` with bundled `map.html` and default `acevo_offsets.json`; trip, odometer, and fog state persist to `data/state.json` beside the executable.
-- Optional overrides: place custom `acevo_offsets.json` or `map.html` files next to `ACEvoLiveGPS.exe`.
-- Live map (`/map`) with chase/heading/north cameras, fog-of-war exploration, metric/imperial units, OBS mode (`?obs=1&stats=1`), and GPX/KML exports (`/export.gpx`, `/export.kml`).
-- SSE telemetry stream (`/stream?hz=60`).
+- **Real Phone GPS (Android Mock Location):** Sends your live in-game coordinates straight to your Android phone so navigation apps like Google Maps or Waze follow your car around the Eifel region.
+- **Live Browser Map (`/map`):** Opens on any PC or phone on your Wi-Fi with multiple map styles (Dark, Liberty, Bright, Positron, Fiord) and camera modes (Chase 3D, Heading Up, North Up).
+- **Fog-of-War Exploration:** Tracks everywhere you've driven and clears the map as you explore, saving your progress automatically in a `data` folder next to the `.exe`.
+- **Trip Stats & Exports:** Tracks your trip distance, total odometer, top speed, and explored area (km/h or mph), and lets you export your drives as **GPX** or **KML** files.
+- **OBS Stream Overlay:** Clean, HUD-free view (`http://127.0.0.1:47700/map?obs=1&stats=1`) you can drop straight into an OBS Browser Source.
+- **Easy Testing & Customizing:** Run with `--demo` to test everything without launching AC EVO, and drop your own `acevo_offsets.json` or `map.html` next to `ACEvoLiveGPS.exe` to customize it.
 
-## CLI Options
+---
 
-```text
-ACEvoLiveGPS.exe [--demo] [--port 47700] [--hz 75] [--stream-hz 60]
-```
-## Troubleshooting
+## How to Set It Up (Takes 2 Minutes)
 
-- **SmartScreen warning:** Click **More info -> Run anyway** on the unsigned single-file `.exe`.
-- **Phone shows `PC unreachable`:** Confirm both devices are on the same LAN/Wi-Fi and allow `ACEvoLiveGPS.exe` (TCP `47700`) through Windows Defender Firewall.
-- **Stuck on `Waiting...`:** Load into an active driving session in AC EVO, or run `ACEvoLiveGPS.exe --demo` to isolate network/app issues.
-- **Mock location not updating:** Verify **AC EVO Live GPS** is selected in **Developer options -> Select mock location app** and Location + Notification permissions are granted.
-- **Custom offsets or map tweaks:** Place `acevo_offsets.json` or `map.html` beside `ACEvoLiveGPS.exe` to override the bundled copies.
+### Step 1: On Your PC
+1. Download **`ACEvoLiveGPS.exe`** from the Releases link above.
+2. Put it in its own empty folder (for example, on your Desktop).
+3. Double-click **`ACEvoLiveGPS.exe`**.
+   - *If Windows pops up a blue warning box:* Click **More info** -> **Run anyway**.
+   - *If Windows Firewall pops up:* Click **Allow access** (make sure **Private networks** is checked).
+4. Leave the black window open. Look for **`Phone app address:`** — write down that number (it looks like `192.168.x.x:47700`).
+
+### Step 2: On Your Android Phone
+1. Download and install the **`.apk`** file from the same Releases link.
+   - Make sure your phone is on the **same Wi-Fi** as your PC.
+2. Turn on **Developer options** (if you haven't already):
+   - Open **Settings** -> **About phone** -> tap **Build number** 7 times.
+3. Open **Settings** -> **Developer options** -> **Select mock location app** -> choose **AC EVO Live GPS**.
+4. Open the **AC EVO Live GPS** app, allow **Location** and **Notifications**, type in the **`Phone app address`** from Step 1, and tap Connect.
+
+### Step 3: Drive
+1. Launch **Assetto Corsa EVO** and load into a track/free-roam session (it won't show anything while sitting on the main menu).
+2. To see the live map on your PC or phone browser, open the **`Live map (LAN)`** link printed in the black window.
+
+---
+
+## If Something Isn't Working
+
+- **Phone says `PC unreachable`:**
+  - Make sure your PC and phone are on the **exact same Wi-Fi network**.
+  - Check that you typed the exact `Phone app address` shown in the black window.
+  - Make sure Windows Firewall isn't blocking `ACEvoLiveGPS.exe`.
+- **Map is stuck on `Waiting...`:**
+  - Make sure you are spawned in a car in AC EVO, not in the menus.
+  - Want to test without opening the game? Run `ACEvoLiveGPS.exe --demo` from Command Prompt.
+- **Google Maps / Waze isn't moving:**
+  - Go back to **Settings -> Developer options -> Select mock location app** and confirm **AC EVO Live GPS** is picked.
+
+---
+
+## Extras
+
+- **OBS overlay:** `http://127.0.0.1:47700/map?obs=1&stats=1`
+- **Export drives:** `http://127.0.0.1:47700/export.gpx` or `/export.kml`
+- **Test without AC EVO:** `ACEvoLiveGPS.exe --demo`
+- **License:** MIT
