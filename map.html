@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+  <title>AC EVO Live GPS Map</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.3.0/dist/maplibre-gl.css" />
+  <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.3.0/dist/maplibre-gl.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body, #map { width: 100%; height: 100%; background: #0d1117; font-family: system-ui, -apple-system, sans-serif; overflow: hidden; }
+    #fog { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
+    .hud {
+      position: absolute; z-index: 5; color: #f3f6fc;
+      background: rgba(13, 17, 23, 0.78); backdrop-filter: blur(8px);
+      border: 1px solid rgba(255,255,255,0.12); border-radius: 14px;
+    }
+    #speedbox {
+      bottom: 18px; left: 18px; padding: 12px 16px; min-width: 112px;
+      display: flex; align-items: baseline; gap: 6px;
+    }
+    #speed { font-size: 40px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
+    #unit { font-size: 13px; opacity: 0.75; font-weight: 600; }
+    #statsbox {
+      bottom: 18px; left: 146px; padding: 10px 14px; font-size: 12px; line-height: 1.5;
+      font-variant-numeric: tabular-nums; display: none;
+    }
+    #badge {
+      top: 14px; left: 14px; padding: 7px 12px; font-size: 12px; font-weight: 700;
+      display: flex; align-items: center; gap: 8px;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: #ef4444; }
+    .dot.live { background: #22c55e; box-shadow: 0 0 8px #22c55e; }
+    #controls {
+      top: 14px; right: 14px; padding: 8px; display: flex; flex-wrap: wrap;
+      gap: 6px; max-width: 340px; justify-content: flex-end;
+    }
+    button, select, a.btn {
+      background: rgba(255,255,255,0.1); color: #f3f6fc; border: 1px solid rgba(255,255,255,0.15);
+      border-radius: 8px; padding: 6px 10px; font-size: 12px; font-weight: 600;
+      cursor: pointer; text-decoration: none;
+    }
+    button:hover, select:hover, a.btn:hover { background: rgba(255,255,255,0.2); }
+    select option { color: #111; }
+    .car-arrow {
+      width: 24px; height: 24px; position: relative;
+      transform-origin: center center;
+    }
+    .car-arrow::before {
+      content: ""; position: absolute; left: 3px; top: 0;
+      border-left: 9px solid transparent; border-right: 9px solid transparent;
+      border-bottom: 22px solid #38bdf8;
+      filter: drop-shadow(0 0 6px rgba(56,189,248,0.9));
+    }
+    body.obs #controls, body.obs #badge { display: none !important; }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+  <canvas id="fog"></canvas>
+
+  <div id="badge" class="hud">
+    <span class="dot" id="dot"></span>
+    <span id="status">Waiting...</span>
+    <span id="heading">000°</span>
+  </div>
+
+  <div id="controls" class="hud">
+    <select id="styleSel">
+      <option value="dark">Dark</option>
+      <option value="liberty">Liberty</option>
+      <option value="bright">Bright</option>
+      <option value="positron">Positron</option>
+      <option value="fiord">Fiord</option>
+    </select>
+    <button id="camBtn">Chase 3D</button>
+    <button id="fogBtn">Fog: ON</button>
+    <button id="unitBtn">km/h</button>
+    <button id="recenterBtn">Recenter</button>
+    <a class="btn" href="/export.gpx">GPX</a>
+    <a class="btn" href="/export.kml">KML</a>
+    <button id="resetTripBtn">Reset Trip</button>
+    <button id="resetFogBtn">Reset Fog</button>
+  </div>
+
+  <div id="speedbox" class="hud">
+    <span id="speed">0</span>
+    <span id="unit">km/h</span>
+  </div>
+
+  <div id="statsbox" class="hud">
+    <div>Trip: <b id="tripVal">0.0</b> <span class="distUnit">km</span> &nbsp;|&nbsp; Top: <b id="topVal">0</b> <span class="spdUnit">km/h</span></div>
+    <div>Odo: <b id="odoVal">0.0</b> <span class="distUnit">km</span> &nbsp;|&nbsp; Explored: <b id="fogVal">0.00</b> km²</div>
+  </div>
+
+  <script>
+    const q = new URLSearchParams(location.search);
+    const isObs = q.get("obs") === "1";
+    const showStats = q.get("stats") === "1" || !isObs;
+    let styleName = q.get("style") || localStorage.getItem("evo_style") || "dark";
+    let camMode = q.get("cam") || localStorage.getItem("evo_cam") || "chase"; // chase|heading|north
+    let units = q.get("units") || localStorage.getItem("evo_units") || "metric";
+    let fogOn = q.get("fog") !== "0";
+    let follow = true;
+
+    if (isObs) document.body.classList.add("obs");
+    if (showStats) document.getElementById("statsbox").style.display = "block";
+    document.getElementById("styleSel").value = styleName;
+
+    const STYLES = {
+      dark: "https://tiles.openfreemap.org/styles/dark",
+      liberty: "https://tiles.openfreemap.org/styles/liberty",
+      bright: "https://tiles.openfreemap.org/styles/bright",
+      positron: "https://tiles.openfreemap.org/styles/positron",
+      fiord: "https://tiles.openfreemap.org/styles/fiord",
+    };
+
+    const map = new maplibregl.Map({
+      container: "map",
+      style: STYLES[styleName] || STYLES.dark,
+      center: [6.9475, 50.3356],
+      zoom: 14.5,
+      pitch: camMode === "chase" ? 55 : 0,
+      antialias: true,
+    });
+
+    map.on("dragstart", () => { follow = false; });
+
+    const markerEl = document.createElement("div");
+    markerEl.className = "car-arrow";
+    const marker = new maplibregl.Marker({ element: markerEl, rotationAlignment: "map" })
+      .setLngLat([6.9475, 50.3356])
+      .addTo(map);
+
+    let trailSegments = [];
+    let fogCells = [];
+    let fogSet = new Set();
+    let fogDlat = 0.000225;
+    let fogDlon = 0.000350;
+    let latest = { lat: 50.3356, lon: 6.9475, heading: 0, speed_kmh: 0 };
+
+    function ensureTrailLayer() {
+      if (map.getSource("trail")) return;
+      map.addSource("trail", {
+        type: "geojson",
+        data: { type: "FeatureCollection", features: [] },
+      });
+      map.addLayer({
+        id: "trail-line",
+        type: "line",
+        source: "trail",
+        layout: { "line-join": "round", "line-cap": "round" },
+        paint: { "line-color": "#38bdf8", "line-width": 4, "line-opacity": 0.9 },
+      });
+      updateTrailGeo();
+    }
+
+    function updateTrailGeo() {
+      const src = map.getSource("trail");
+      if (!src) return;
+      src.setData({
+        type: "FeatureCollection",
+        features: trailSegments
+          .filter(seg => seg.length > 1)
+          .map(seg => ({
+            type: "Feature",
+            geometry: { type: "LineString", coordinates: seg.map(p => [p[1], p[0]]) },
+          })),
+      });
+    }
+
+    map.on("style.load", ensureTrailLayer);
+
+    const fogCanvas = document.getElementById("fog");
+    const fctx = fogCanvas.getContext("2d");
+
+    function renderFog() {
+      const rect = map.getContainer().getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      if (fogCanvas.width !== Math.round(rect.width * dpr) || fogCanvas.height !== Math.round(rect.height * dpr)) {
+        fogCanvas.width = Math.round(rect.width * dpr);
+        fogCanvas.height = Math.round(rect.height * dpr);
+      }
+      fctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      fctx.clearRect(0, 0, rect.width, rect.height);
+      if (!fogOn || isObs && q.get("fog") === "0") return;
+
+      fctx.globalCompositeOperation = "source-over";
+      fctx.fillStyle = styleName === "dark" || styleName === "fiord"
+        ? "rgba(8, 12, 20, 0.48)"
+        : "rgba(220, 228, 238, 0.56)";
+      fctx.fillRect(0, 0, rect.width, rect.height);
+
+      fctx.globalCompositeOperation = "destination-out";
+      const bounds = map.getBounds();
+      const zoom = map.getZoom();
+      const pxPerCell = Math.max(8, (fogDlon / (bounds.getEast() - bounds.getWest())) * rect.width * 2.2);
+
+      for (const [r, c] of fogCells) {
+        const lat = r * fogDlat;
+        const lon = c * fogDlon;
+        if (lat < bounds.getSouth() - 0.01 || lat > bounds.getNorth() + 0.01 ||
+            lon < bounds.getWest() - 0.01 || lon > bounds.getEast() + 0.01) continue;
+        const pt = map.project([lon, lat]);
+        const rad = zoom >= 14 ? pxPerCell * 1.15 : pxPerCell;
+        const g = fctx.createRadialGradient(pt.x, pt.y, rad * 0.25, pt.x, pt.y, rad);
+        g.addColorStop(0, "rgba(0,0,0,1)");
+        g.addColorStop(1, "rgba(0,0,0,0)");
+        fctx.fillStyle = g;
+        fctx.beginPath();
+        fctx.arc(pt.x, pt.y, rad, 0, Math.PI * 2);
+        fctx.fill();
+      }
+      fctx.globalCompositeOperation = "source-over";
+    }
+
+    map.on("render", renderFog);
+
+    function syncLabels() {
+      document.getElementById("camBtn").textContent =
+        camMode === "chase" ? "Chase 3D" : camMode === "heading" ? "Heading Up" : "North Up";
+      document.getElementById("fogBtn").textContent = fogOn ? "Fog: ON" : "Fog: OFF";
+      document.getElementById("unitBtn").textContent = units === "imperial" ? "mph" : "km/h";
+      document.getElementById("unit").textContent = units === "imperial" ? "mph" : "km/h";
+      document.querySelectorAll(".distUnit").forEach(el => el.textContent = units === "imperial" ? "mi" : "km");
+      document.querySelectorAll(".spdUnit").forEach(el => el.textContent = units === "imperial" ? "mph" : "km/h");
+    }
+    syncLabels();
+
+    document.getElementById("styleSel").onchange = e => {
+      styleName = e.target.value;
+      localStorage.setItem("evo_style", styleName);
+      map.setStyle(STYLES[styleName]);
+    };
+    document.getElementById("camBtn").onclick = () => {
+      camMode = camMode === "chase" ? "heading" : camMode === "heading" ? "north" : "chase";
+      localStorage.setItem("evo_cam", camMode);
+      syncLabels();
+    };
+    document.getElementById("fogBtn").onclick = () => { fogOn = !fogOn; syncLabels(); renderFog(); };
+    document.getElementById("unitBtn").onclick = () => {
+      units = units === "imperial" ? "metric" : "imperial";
+      localStorage.setItem("evo_units", units);
+      syncLabels();
+    };
+    document.getElementById("recenterBtn").onclick = () => { follow = true; };
+
+    let tripArmed = false, fogArmed = false;
+    document.getElementById("resetTripBtn").onclick = async e => {
+      if (!tripArmed) { tripArmed = true; e.target.textContent = "Confirm?"; setTimeout(() => { tripArmed = false; e.target.textContent = "Reset Trip"; }, 3000); return; }
+      await fetch("/reset_trip", { method: "POST" });
+      trailSegments = []; updateTrailGeo();
+      tripArmed = false; e.target.textContent = "Reset Trip";
+    };
+    document.getElementById("resetFogBtn").onclick = async e => {
+      if (!fogArmed) { fogArmed = true; e.target.textContent = "Confirm?"; setTimeout(() => { fogArmed = false; e.target.textContent = "Reset Fog"; }, 3000); return; }
+      await fetch("/reset_fog", { method: "POST" });
+      fogCells = []; fogSet.clear(); renderFog();
+      fogArmed = false; e.target.textContent = "Reset Fog";
+    };
+
+    async function loadInitialState() {
+      const res = await fetch("/state");
+      const st = await res.json();
+      trailSegments = st.segments || [];
+      fogCells = st.fog || [];
+      fogSet = new Set(fogCells.map(c => c[0] + "," + c[1]));
+      fogDlat = st.fog_dlat || fogDlat;
+      fogDlon = st.fog_dlon || fogDlon;
+      updateTrailGeo();
+      renderFog();
+    }
+
+    async function poll() {
+      try {
+        const res = await fetch("/");
+        const d = await res.json();
+        latest = d;
+
+        const dot = document.getElementById("dot");
+        dot.className = d.connected ? "dot live" : "dot";
+        document.getElementById("status").textContent = d.connected ? `LIVE (${d.source})` : "Waiting...";
+        document.getElementById("heading").textContent = `${String(Math.round(d.heading)).padStart(3, "0")}°`;
+
+        const factor = units === "imperial" ? 0.621371 : 1.0;
+        document.getElementById("speed").textContent = Math.round(d.speed_kmh * factor);
+        document.getElementById("tripVal").textContent = (d.trip_km * factor).toFixed(2);
+        document.getElementById("odoVal").textContent = (d.total_km * factor).toFixed(2);
+        document.getElementById("topVal").textContent = Math.round(d.top_kmh * factor);
+        document.getElementById("fogVal").textContent = d.fog_km2.toFixed(3);
+
+        marker.setLngLat([d.lon, d.lat]).setRotation(d.heading);
+
+        const r = Math.round(d.lat / fogDlat), c = Math.round(d.lon / fogDlon);
+        const key = r + "," + c;
+        if (d.connected && !fogSet.has(key)) {
+          fogSet.add(key);
+          fogCells.push([r, c]);
+          if (!trailSegments.length) trailSegments.push([]);
+          trailSegments[trailSegments.length - 1].push([d.lat, d.lon]);
+          updateTrailGeo();
+        }
+
+        if (follow && d.connected) {
+          const autoZoom = Math.max(12.8, Math.min(16.6, 16.5 - d.speed_kmh / 65));
+          map.easeTo({
+            center: [d.lon, d.lat],
+            zoom: autoZoom,
+            bearing: camMode === "north" ? 0 : d.heading,
+            pitch: camMode === "chase" ? 55 : 0,
+            duration: 240,
+          });
+        }
+      } catch {
+        document.getElementById("dot").className = "dot";
+        document.getElementById("status").textContent = "PC unreachable";
+      }
+    }
+
+    loadInitialState().finally(() => {
+      poll();
+      setInterval(poll, 250);
+    });
+  </script>
+</body>
+</html>
