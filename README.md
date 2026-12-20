@@ -25,3 +25,11 @@ Stream **Assetto Corsa EVO** telemetry from PC to an Android mock-location GPS a
 
 ```text
 ACEvoLiveGPS.exe [--demo] [--port 47700] [--hz 75] [--stream-hz 60]
+```
+## Troubleshooting
+
+- **SmartScreen warning:** Click **More info -> Run anyway** on the unsigned single-file `.exe`.
+- **Phone shows `PC unreachable`:** Confirm both devices are on the same LAN/Wi-Fi and allow `ACEvoLiveGPS.exe` (TCP `47700`) through Windows Defender Firewall.
+- **Stuck on `Waiting...`:** Load into an active driving session in AC EVO, or run `ACEvoLiveGPS.exe --demo` to isolate network/app issues.
+- **Mock location not updating:** Verify **AC EVO Live GPS** is selected in **Developer options -> Select mock location app** and Location + Notification permissions are granted.
+- **Custom offsets or map tweaks:** Place `acevo_offsets.json` or `map.html` beside `ACEvoLiveGPS.exe` to override the bundled copies.
